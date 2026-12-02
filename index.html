@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#09090b">
+  <meta name="robots" content="noindex">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="รับฝากของ">
+  <title>แอดมิน · รับฝากของคอนเสิร์ต</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="app.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <script src="common.js"></script>
+</head>
+<body class="bg-zinc-950 text-zinc-100 antialiased min-h-screen">
+
+  <!-- ยังไม่ได้ตั้งค่า -->
+  <section id="setup-warning" class="hidden max-w-md mx-auto p-6 mt-10 space-y-3">
+    <div class="text-4xl">⚙️</div>
+    <h1 class="text-xl font-bold">ยังไม่ได้เชื่อมต่อ Supabase</h1>
+    <p class="text-zinc-300">เปิดไฟล์ <code class="text-amber-300">config.js</code> แล้วใส่ <b>SUPABASE_URL</b> และ <b>SUPABASE_ANON_KEY</b> ของโปรเจกต์คุณ (ดูขั้นตอนใน README.md)</p>
+  </section>
+
+  <!-- Login -->
+  <section id="login-view" class="hidden min-h-screen flex items-center justify-center p-6">
+    <form id="login-form" class="w-full max-w-sm space-y-4">
+      <div class="text-center mb-6">
+        <div class="text-5xl">🎒</div>
+        <h1 class="text-2xl font-bold mt-3">ระบบรับฝากของ</h1>
+        <p class="text-zinc-400 text-sm mt-1">เข้าสู่ระบบแอดมิน</p>
+      </div>
+      <div>
+        <label class="label" for="login-email">อีเมล</label>
+        <input id="login-email" type="email" autocomplete="username" required class="input">
+      </div>
+      <div>
+        <label class="label" for="login-password">รหัสผ่าน</label>
+        <input id="login-password" type="password" autocomplete="current-password" required class="input">
+      </div>
+      <p id="login-error" class="hidden text-red-400 text-sm"></p>
+      <button id="login-btn" class="btn btn-primary w-full">เข้าสู่ระบบ</button>
+      <p class="text-xs text-zinc-500 text-center">ล็อกอินครั้งเดียว ระบบจะจำไว้ในเครื่องนี้</p>
+    </form>
+  </section>
+
+  <!-- App -->
+  <section id="app-view" class="hidden pb-32">
+    <header class="sticky top-0 z-20 bg-zinc-950/90 backdrop-blur border-b border-zinc-800 safe-top">
+      <div class="max-w-2xl mx-auto px-4 py-3 flex items-center gap-2">
+        <div class="flex-1 min-w-0">
+          <p class="text-xs text-zinc-400">อีเวนต์ปัจจุบัน</p>
+          <h1 id="event-name" class="font-bold text-lg truncate">—</h1>
+        </div>
+        <button id="btn-refresh" class="icon-btn" aria-label="รีเฟรช">↻</button>
+        <button id="btn-settings" class="icon-btn" aria-label="ตั้งค่า">⚙️</button>
+        <button id="btn-logout" class="icon-btn" aria-label="ออกจากระบบ">⏻</button>
+      </div>
+    </header>
+
+    <main class="max-w-2xl mx-auto px-4 pt-4 space-y-4">
+      <!-- Live location -->
+      <button id="location-card" type="button" class="w-full text-left rounded-2xl bg-amber-400/10 border border-amber-400/40 p-4 flex gap-3 items-start">
+        <img id="location-thumb" alt="" class="hidden w-16 h-16 rounded-xl object-cover flex-none bg-zinc-800">
+        <span class="flex-1 min-w-0">
+          <span class="text-xs font-semibold text-amber-300 flex items-center gap-2"><span class="live-dot"></span>จุดนัดรับตอนนี้ (ลูกค้าเห็นทันที)</span>
+          <span id="location-text" class="block mt-1 font-semibold leading-snug"></span>
+          <span id="location-updated" class="block text-xs text-zinc-400 mt-1"></span>
+        </span>
+        <span class="text-amber-300 text-sm font-semibold flex-none">เปลี่ยน ›</span>
+      </button>
+
+      <!-- Stats -->
+      <div class="grid grid-cols-3 gap-2">
+        <div class="stat"><p class="stat-label">กำลังฝาก</p><p id="stat-active" class="stat-value">0</p><p class="stat-unit">ถุง</p></div>
+        <div class="stat"><p class="stat-label">รับเงินแล้ว</p><p id="stat-paid" class="stat-value text-emerald-400">0</p><p class="stat-unit">บาท</p></div>
+        <div class="stat"><p class="stat-label">ค้างชำระ</p><p id="stat-unpaid" class="stat-value text-red-400">0</p><p class="stat-unit">บาท</p></div>
+      </div>
+
+      <input id="search" type="search" inputmode="search" placeholder="🔍 ค้นหา เลขแท็ก / ชื่อ / บัญชี X" class="input" autocomplete="off" autocapitalize="none">
+
+      <div class="flex bg-zinc-900 rounded-xl p-1">
+        <button data-tab="active" class="tab flex-1">กำลังฝากอยู่ <span id="count-active"></span></button>
+        <button data-tab="returned" class="tab flex-1">รับคืนแล้ว <span id="count-returned"></span></button>
+      </div>
+      <label class="flex items-center gap-2 text-sm text-zinc-400">
+        <input type="checkbox" id="all-events" class="w-4 h-4 accent-amber-400"> แสดงรายการจากทุกอีเวนต์
+      </label>
+
+      <div id="list" class="space-y-2"></div>
+    </main>
+
+    <div class="fixed bottom-0 inset-x-0 z-20 bg-gradient-to-t from-zinc-950 via-zinc-950/95 to-transparent pt-6 safe-bottom">
+      <div class="max-w-2xl mx-auto px-4 pb-4">
+        <button id="btn-new" class="btn btn-primary w-full text-lg py-4 shadow-lg shadow-amber-500/20">＋ รับฝากใหม่</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ New / Edit booking ============ -->
+  <div id="form-sheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="form-title">
+    <div class="sheet-head">
+      <button type="button" class="icon-btn" data-close aria-label="ปิด">✕</button>
+      <div class="text-center min-w-0">
+        <h2 id="form-title" class="font-bold text-lg">รับฝากใหม่</h2>
+        <p id="form-event" class="text-xs text-zinc-400 truncate"></p>
+      </div>
+      <span class="w-10"></span>
+    </div>
+    <form id="booking-form" class="sheet-body space-y-6" novalidate>
+      <div>
+        <label class="label" for="f-tag">เลขแท็ก *</label>
+        <input id="f-tag" inputmode="numeric" autocomplete="off" placeholder="001"
+               class="input text-4xl font-extrabold tracking-widest text-center py-4">
+        <p id="tag-warning" class="hidden mt-2 text-sm rounded-lg bg-red-500/15 border border-red-500/40 text-red-300 p-2.5"></p>
+      </div>
+
+      <div>
+        <p class="label">ขนาดถุง & ราคา *</p>
+        <div id="size-group" class="grid grid-cols-3 gap-2"></div>
+        <div class="mt-3 flex items-center gap-2 flex-wrap">
+          <label for="f-price" class="text-sm text-zinc-400">ราคา</label>
+          <input id="f-price" type="number" inputmode="numeric" min="0" step="1" class="input !w-28 text-right font-bold">
+          <span>บาท</span>
+          <span id="price-hint" class="text-xs text-zinc-500 w-full"></span>
+        </div>
+      </div>
+
+      <div>
+        <p class="label">การชำระเงิน *</p>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" data-pay="paid" class="pay-btn">✅ ชำระเงินแล้ว<br><span class="text-xs font-normal opacity-80">จ่ายตอนฝาก</span></button>
+          <button type="button" data-pay="unpaid" class="pay-btn">⏳ ยังไม่ชำระ<br><span class="text-xs font-normal opacity-80">จ่ายตอนรับคืน</span></button>
+        </div>
+      </div>
+
+      <div class="space-y-3">
+        <p class="section-title">ข้อมูลลูกค้า</p>
+        <div>
+          <label class="label" for="f-name">ชื่อเล่น *</label>
+          <input id="f-name" class="input" autocomplete="off" placeholder="เช่น มิ้นท์">
+        </div>
+        <div>
+          <label class="label" for="f-x">บัญชี X (Twitter) * <span class="text-zinc-500">ใช้ยืนยันเปิดตั๋ว</span></label>
+          <div class="relative">
+            <span class="absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500">@</span>
+            <input id="f-x" class="input !pl-8" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="username">
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="label" for="f-phone">เบอร์โทร <span class="text-zinc-500">(แนะนำ)</span></label>
+            <input id="f-phone" type="tel" inputmode="tel" class="input" autocomplete="off" placeholder="08x-xxx-xxxx">
+          </div>
+          <div>
+            <label class="label" for="f-other">ช่องทางอื่น <span class="text-zinc-500">(LINE / IG)</span></label>
+            <input id="f-other" class="input" autocomplete="off" autocapitalize="none">
+          </div>
+        </div>
+      </div>
+
+      <div class="space-y-3">
+        <p class="section-title">รายละเอียดของ & รูปถ่าย</p>
+        <div>
+          <label class="label" for="f-desc">รายละเอียด</label>
+          <textarea id="f-desc" rows="2" class="input" placeholder="ถุงใสซีล #001 กระเป๋าผ้าสีดำ + แท่งไฟ"></textarea>
+        </div>
+        <div>
+          <p class="label">รูปถุงที่ซีลแล้ว (ให้เห็นแท็กข้างใน)</p>
+          <div id="photo-preview-wrap" class="hidden mb-2 relative">
+            <img id="photo-preview" alt="ตัวอย่างรูปถุง" class="w-full rounded-xl max-h-80 object-contain bg-black">
+            <button type="button" id="photo-remove" class="absolute top-2 right-2 btn btn-secondary !py-1.5 !px-3 text-sm">ลบรูป</button>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="btn btn-secondary">📷 ถ่ายรูป
+              <input id="f-photo-camera" type="file" accept="image/*" capture="environment" class="hidden">
+            </label>
+            <label class="btn btn-secondary">🖼️ เลือกจากคลัง
+              <input id="f-photo-lib" type="file" accept="image/*" class="hidden">
+            </label>
+          </div>
+          <p id="photo-info" class="text-xs text-zinc-500 mt-1.5"></p>
+        </div>
+      </div>
+
+      <div>
+        <p class="label">เวลารับคืน</p>
+        <div id="slot-group" class="flex flex-wrap gap-2">
+          <button type="button" class="chip" data-slot="หลังคอนเลิกทันที">หลังคอนเลิกทันที</button>
+          <button type="button" class="chip" data-slot="ภายใน 1 ชม. หลังคอนเลิก">ภายใน 1 ชม. หลังคอนเลิก</button>
+          <button type="button" class="chip" data-slot="__custom">🕒 ระบุเวลา</button>
+        </div>
+        <div id="slot-custom-wrap" class="hidden mt-2 flex items-center gap-2">
+          <span class="text-sm text-zinc-400">ประมาณ</span>
+          <input id="f-slot-time" type="time" class="input !w-36">
+          <span class="text-sm text-zinc-400">น.</span>
+        </div>
+      </div>
+
+      <button id="form-submit" type="submit" class="btn btn-primary w-full text-lg py-4">บันทึก & สร้างลิงก์ตั๋ว</button>
+    </form>
+  </div>
+
+  <!-- ============ Booking detail ============ -->
+  <div id="detail-sheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="detail-title">
+    <div class="sheet-head">
+      <button type="button" class="icon-btn" data-close aria-label="ปิด">✕</button>
+      <h2 id="detail-title" class="font-bold text-lg">รายละเอียด</h2>
+      <span class="w-10"></span>
+    </div>
+    <div id="detail-body" class="sheet-body space-y-4"></div>
+  </div>
+
+  <!-- ============ Settings ============ -->
+  <div id="settings-sheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="sheet-head">
+      <button type="button" class="icon-btn" data-close aria-label="ปิด">✕</button>
+      <h2 id="settings-title" class="font-bold text-lg">จุดนัด & ตั้งค่าร้าน</h2>
+      <span class="w-10"></span>
+    </div>
+    <form id="settings-form" class="sheet-body space-y-6" novalidate>
+      <div class="space-y-3">
+        <p class="section-title">📍 จุดนัดรับตอนนี้ (Live)</p>
+        <div>
+          <label class="label" for="s-location">ตำแหน่งที่รออยู่</label>
+          <textarea id="s-location" rows="3" class="input text-lg" placeholder="รออยู่หน้า Hall 5 ประตู 2 ข้างร้านกาแฟ"></textarea>
+        </div>
+        <div id="recent-locations" class="flex flex-wrap gap-2"></div>
+        <div>
+          <p class="label">รูปจุดนัด (ไม่บังคับ)</p>
+          <div id="loc-preview-wrap" class="hidden mb-2 relative">
+            <img id="loc-preview" alt="รูปจุดนัด" class="w-full rounded-xl max-h-64 object-cover bg-black">
+            <button type="button" id="loc-remove" class="absolute top-2 right-2 btn btn-secondary !py-1.5 !px-3 text-sm">ลบรูป</button>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="btn btn-secondary">📷 ถ่ายรูป
+              <input id="s-photo-camera" type="file" accept="image/*" capture="environment" class="hidden">
+            </label>
+            <label class="btn btn-secondary">🖼️ เลือกจากคลัง
+              <input id="s-photo-lib" type="file" accept="image/*" class="hidden">
+            </label>
+          </div>
+        </div>
+        <button type="button" id="btn-touch" class="btn btn-secondary w-full text-sm">✋ ยังอยู่จุดเดิม — รีเฟรชเวลาอัปเดตให้ลูกค้า</button>
+      </div>
+
+      <div class="space-y-3">
+        <p class="section-title">🎤 อีเวนต์</p>
+        <div>
+          <label class="label" for="s-event">ชื่ออีเวนต์ปัจจุบัน</label>
+          <input id="s-event" class="input" placeholder="BUS Concert Day 1">
+          <p class="text-xs text-zinc-500 mt-1">เปลี่ยนชื่อ = เริ่มรอบใหม่ รายการฝากใหม่จะผูกกับชื่อนี้ (รายการเดิมยังอยู่ ดูได้ด้วย "แสดงทุกอีเวนต์")</p>
+        </div>
+      </div>
+
+      <div class="space-y-3">
+        <p class="section-title">☎️ ช่องทางติดต่อร้าน (ปุ่มบนหน้าตั๋ว)</p>
+        <div>
+          <label class="label" for="s-phone">เบอร์โทรร้าน</label>
+          <input id="s-phone" type="tel" inputmode="tel" class="input" placeholder="0812345678">
+        </div>
+        <div>
+          <label class="label" for="s-x">ลิงก์ X (โปรไฟล์ / DM)</label>
+          <input id="s-x" class="input" autocapitalize="none" placeholder="https://x.com/yourshop หรือ @yourshop">
+        </div>
+        <div>
+          <label class="label" for="s-line">ลิงก์ LINE OA</label>
+          <input id="s-line" class="input" autocapitalize="none" placeholder="https://line.me/R/ti/p/@yourshop หรือ @yourshop">
+        </div>
+      </div>
+
+      <button id="settings-submit" type="submit" class="btn btn-primary w-full text-lg py-4">บันทึก</button>
+    </form>
+  </div>
+
+  <script src="admin.js"></script>
+</body>
+</html>
