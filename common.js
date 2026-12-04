@@ -169,7 +169,7 @@
       `🎒 รับฝากของ${b.event_name ? ' — ' + b.event_name : ''}`,
       `คุณ ${b.customer_name}`,
       `🏷️ แท็กหมายเลข: #${b.tag_number}`,
-      `📦 ขนาด ${b.bag_size} | ราคา ${baht(b.price)} บาท`,
+      `📦 ${sizeShort(b)} | ราคา ${baht(b.price)} บาท`,
       `💳 สถานะ: ${pay}`,
       b.pickup_time_slot ? `🕒 เวลารับคืน: ${b.pickup_time_slot}` : null,
       '',
@@ -194,6 +194,88 @@
     document.body.appendChild(el);
   }
 
+  function spotUrl() {
+    return new URL(cfg.SPOT_PAGE || 'spot.html', location.href).href;
+  }
+
+  // ---------- ประเภทของ (รองรับรายการเก่า S/M/L) ----------
+  function sizeLabel(b) {
+    const k = b && b.bag_size;
+    return SIZE_INFO[k] ? `${SIZE_INFO[k].label} — ${SIZE_INFO[k].desc}` : (k || '');
+  }
+  function sizeShort(b) {
+    const k = b && b.bag_size;
+    return SIZE_INFO[k] ? `ไซซ์ ${k}` : (k || '');
+  }
+
+  // ---------- สถานะร้าน ----------
+  const STATUS_INFO = {
+    open: { label: 'เปิดรับฝาก', cls: 'status-open' },
+    break: { label: 'พักชั่วคราว', cls: 'status-break' },
+    closed: { label: 'ปิดรับฝากแล้ว', cls: 'status-closed' },
+  };
+  function statusPill(status) {
+    const s = STATUS_INFO[status] || STATUS_INFO.open;
+    return `<span class="status-pill ${s.cls}"><span class="status-dot"></span>${s.label}</span>`;
+  }
+
+  // ---------- ส่วนที่ใช้ร่วมกันบนหน้าลูกค้า ----------
+  function locUpdatedText(s) {
+    return s && s.updated_at ? `อัปเดต ${fmtTime(s.updated_at)} · ${timeAgo(s.updated_at)}` : '';
+  }
+
+  function locationCardHTML(shop, title) {
+    const s = shop || {};
+    const map = safeUrl(s.map_url);
+    return `
+      <div id="loc-card" class="loc-card">
+        <div class="flex items-center justify-between gap-2">
+          <p class="text-xs font-bold tracking-wide text-amber-100 flex items-center gap-2"><span class="live-dot"></span>${esc(title || 'จุดนัดรับของตอนนี้')}</p>
+          <p data-loc-updated class="text-[11px] text-amber-100/80 text-right">${esc(locUpdatedText(s))}</p>
+        </div>
+        <p class="text-xl font-bold leading-snug mt-2 text-white">📍 ${esc(s.current_location || 'รอแอดมินอัปเดตจุดนัด')}</p>
+        ${s.location_image_url ? `<img data-zoom src="${esc(s.location_image_url)}" alt="รูปจุดนัด" class="mt-3 w-full max-h-52 object-cover rounded-xl">` : ''}
+        ${map !== '#' ? `<a href="${esc(map)}" target="_blank" rel="noopener" class="map-btn">🗺️ เปิดใน Google Maps</a>` : ''}
+      </div>`;
+  }
+
+  function announcementHTML(shop) {
+    const t = shop && String(shop.announcement || '').trim();
+    if (!t) return '';
+    return `<div class="announce"><p class="text-xs font-semibold text-amber-300 mb-1">📣 ประกาศจากร้าน</p><p class="text-sm leading-relaxed text-zinc-100 whitespace-pre-line">${esc(t)}</p></div>`;
+  }
+
+  function contactBarHTML(shop) {
+    const s = shop || {};
+    const items = [];
+    if (s.contact_phone) {
+      items.push(`<a href="tel:${esc(String(s.contact_phone).replace(/[^\d+]/g, ''))}" class="contact-btn">📞<span>โทรติดต่อร้าน</span></a>`);
+    }
+    if (s.contact_x_url && safeUrl(s.contact_x_url) !== '#') {
+      items.push(`<a href="${esc(safeUrl(s.contact_x_url))}" target="_blank" rel="noopener" class="contact-btn">𝕏<span>ทัก DM ใน X</span></a>`);
+    }
+    if (s.contact_line_url && safeUrl(s.contact_line_url) !== '#') {
+      items.push(`<a href="${esc(safeUrl(s.contact_line_url))}" target="_blank" rel="noopener" class="contact-btn">💬<span>ทักแชท LINE OA</span></a>`);
+    }
+    if (!items.length) return '';
+    return `<div class="max-w-md mx-auto gap-2 px-4 pt-3 pb-3" style="display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr))">${items.join('')}</div>`;
+  }
+
+  function renderContactBar(shop) {
+    const bar = document.getElementById('contact-bar');
+    if (!bar) return;
+    const html = contactBarHTML(shop);
+    bar.innerHTML = html;
+    bar.classList.toggle('hidden', !html);
+  }
+
+  function flashEl(el) {
+    if (!el) return;
+    el.classList.remove('flash');
+    void el.offsetWidth;
+    el.classList.add('flash');
+  }
+
   // แตะรูปที่มี data-zoom เพื่อดูภาพใหญ่
   document.addEventListener('click', (e) => {
     const z = e.target.closest('[data-zoom]');
@@ -204,5 +286,7 @@
     sb, configured, BUCKET, PRICES, SIZE_INFO,
     esc, cleanX, baht, fmtTime, fmtDateTime, timeAgo, toast, copyText,
     uuid, compressImage, uploadImage, ticketUrl, shareMessage, safeUrl, lightbox,
+    spotUrl, sizeLabel, sizeShort, STATUS_INFO, statusPill, locUpdatedText,
+    locationCardHTML, announcementHTML, contactBarHTML, renderContactBar, flashEl,
   };
 })();

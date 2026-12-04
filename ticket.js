@@ -2,7 +2,10 @@
 (function () {
   'use strict';
 
-  const { sb, esc, cleanX, baht, timeAgo, fmtTime, fmtDateTime, toast, SIZE_INFO, safeUrl } = window.App;
+  const {
+    sb, esc, cleanX, baht, timeAgo, fmtDateTime, toast, sizeLabel, statusPill,
+    locUpdatedText, locationCardHTML, announcementHTML, renderContactBar, flashEl,
+  } = window.App;
   const $ = (s) => document.querySelector(s);
 
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -20,6 +23,7 @@
   function view(name) {
     ['loading', 'error', 'gate', 'ticket'].forEach((v) =>
       $('#view-' + v).classList.toggle('hidden', v !== name));
+    $('#loc-banner').classList.toggle('hidden', !(state.shop && (name === 'gate' || name === 'ticket' || name === 'error')));
   }
 
   function showError(title, msg) {
@@ -37,12 +41,15 @@
   // ---------------------------------------------------------------
   async function boot() {
     if (!sb) return showError('ระบบยังไม่ได้ตั้งค่า', 'กรุณาติดต่อร้านโดยตรง');
-    loadShopPublic();
+    const shopLoaded = loadShopPublic();
+    startShopLive();
     if (!UUID_RE.test(id)) {
+      await shopLoaded;
       return showError('ลิงก์ไม่ถูกต้อง', 'กรุณาเปิดลิงก์จากข้อความที่ร้านส่งให้อีกครั้ง หรือติดต่อร้านด้วยปุ่มด้านล่าง');
     }
     const saved = store.get(KEY);
     if (saved && await unlock(saved, true)) return;
+    await shopLoaded;
     view('gate');
   }
 
@@ -50,8 +57,7 @@
     const { data } = await sb.from('shop_settings').select('*').eq('id', 1).maybeSingle();
     if (!data) return;
     state.shop = data;
-    $('#gate-event').textContent = data.event_name || '';
-    renderContact();
+    renderShop();
   }
 
   async function unlock(raw, silent) {
@@ -71,7 +77,7 @@
     store.set(KEY, x);
     apply(data);
     view('ticket');
-    startLive();
+    startPoll();
     return true;
   }
 
@@ -79,9 +85,8 @@
     state.booking = data.booking;
     if (data.shop) state.shop = data.shop;
     state.lastChecked = Date.now();
-    renderBanner();
+    renderShop();
     renderTicket();
-    renderContact();
   }
 
   async function refresh(manual) {
@@ -90,7 +95,7 @@
     if (!error && data && data.success) {
       const prevLoc = state.shop && state.shop.current_location;
       apply(data);
-      if (!manual && prevLoc && data.shop && data.shop.current_location !== prevLoc) flash();
+      if (!manual && prevLoc && data.shop && data.shop.current_location !== prevLoc) flashEl($('#loc-card'));
       if (manual) toast('อัปเดตล่าสุดแล้ว', 'success');
     } else if (manual) {
       toast('รีเฟรชไม่สำเร็จ ลองใหม่อีกครั้ง', 'error');
@@ -98,34 +103,26 @@
   }
 
   // ---------------------------------------------------------------
-  function locUpdatedText() {
+  function renderShop() {
     const s = state.shop || {};
-    return s.updated_at ? `อัปเดต ${fmtTime(s.updated_at)} · ${timeAgo(s.updated_at)}` : '';
-  }
-
-  function renderBanner() {
-    const s = state.shop || {};
+    if (s.event_name) document.title = `ตั๋วรับฝากของ · ${s.event_name}`;
     $('#loc-banner').innerHTML = `
-      <div class="max-w-md mx-auto px-4 pt-3">
-        <div id="loc-card" class="loc-card">
-          <div class="flex items-center justify-between gap-2">
-            <p class="text-xs font-bold tracking-wide text-amber-100 flex items-center gap-2"><span class="live-dot"></span>จุดนัดรับของตอนนี้</p>
-            <p id="loc-updated" class="text-[11px] text-amber-100/80 text-right">${esc(locUpdatedText())}</p>
+      <div class="max-w-md mx-auto px-4 pt-4 space-y-3">
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <p class="text-xs text-zinc-400">ตั๋วรับฝากของ</p>
+            <p class="font-bold text-xl leading-tight">${esc(s.event_name || '')}</p>
           </div>
-          <p class="text-xl font-bold leading-snug mt-2 text-white">📍 ${esc(s.current_location || 'รอแอดมินอัปเดตจุดนัด')}</p>
-          ${s.location_image_url
-            ? `<img data-zoom src="${esc(s.location_image_url)}" alt="รูปจุดนัด" class="mt-3 w-full max-h-44 object-cover rounded-xl">`
-            : ''}
+          ${statusPill(s.shop_status)}
         </div>
+        ${locationCardHTML(s, 'จุดนัดรับ / คืนของตอนนี้')}
+        ${announcementHTML(s)}
       </div>`;
-  }
-
-  function flash() {
-    const el = $('#loc-card');
-    if (!el) return;
-    el.classList.remove('flash');
-    void el.offsetWidth;
-    el.classList.add('flash');
+    renderContactBar(s);
+    const visible = !$('#view-gate').classList.contains('hidden') ||
+      !$('#view-ticket').classList.contains('hidden') ||
+      !$('#view-error').classList.contains('hidden');
+    $('#loc-banner').classList.toggle('hidden', !visible);
   }
 
   function infoRow(label, value) {
@@ -148,12 +145,9 @@
       ? [`⏳ รอชำระเงินตอนรับคืน (${baht(b.price)} บาท)`, 'badge-amber']
       : [`✅ ชำระเงินแล้ว (${baht(b.price)} บาท)`, 'badge-green'];
 
-    const size = SIZE_INFO[b.bag_size] ? `${b.bag_size} — ${SIZE_INFO[b.bag_size].desc}` : b.bag_size;
-
     $('#ticket-main').innerHTML = `
       <section class="ticket">
-        <p class="text-center text-sm text-zinc-400">${esc(b.event_name)}</p>
-        <p class="text-center text-xs tracking-[0.25em] text-zinc-500 mt-3">หมายเลขแท็ก</p>
+        <p class="text-center text-xs tracking-[0.25em] text-zinc-500">หมายเลขแท็ก</p>
         <p class="text-center text-7xl font-extrabold tracking-wider tabular-nums mt-1 text-amber-300">#${esc(b.tag_number)}</p>
         <p class="text-center text-xs text-zinc-500 mt-2">ตรวจสอบให้ตรงกับแท็กกระดาษที่คุณถืออยู่</p>
         <div class="ticket-divider"></div>
@@ -174,7 +168,7 @@
         <h2 class="panel-title">🧾 รายละเอียดการฝาก</h2>
         <dl class="info-list">
           ${infoRow('ชื่อเล่น', b.customer_name)}
-          ${infoRow('ขนาดถุง', size)}
+          ${infoRow('ประเภท', sizeLabel(b))}
           ${infoRow('รายการของ', b.item_description)}
           ${infoRow('เวลารับคืน', b.pickup_time_slot)}
           ${infoRow('ฝากเมื่อ', fmtDateTime(b.created_at))}
@@ -198,37 +192,18 @@
       </div>
       <button type="button" data-act="switch" class="text-xs text-zinc-600 underline w-full text-center pb-2">ไม่ใช่บัญชีของคุณ? ออกจากตั๋วนี้</button>
     `;
-    renderLastChecked();
+    renderTick();
   }
 
-  function renderLastChecked() {
+  function renderTick() {
     const el = $('#last-checked');
     if (el && state.lastChecked) el.textContent = `ตรวจสอบสถานะล่าสุด ${timeAgo(state.lastChecked)}`;
-    const lu = $('#loc-updated');
-    if (lu) lu.textContent = locUpdatedText();
-  }
-
-  function renderContact() {
-    const s = state.shop || {};
-    const items = [];
-    if (s.contact_phone) {
-      items.push(`<a href="tel:${esc(String(s.contact_phone).replace(/[^\d+]/g, ''))}" class="contact-btn">📞<span>โทรติดต่อร้าน</span></a>`);
-    }
-    if (s.contact_x_url) {
-      items.push(`<a href="${esc(safeUrl(s.contact_x_url))}" target="_blank" rel="noopener" class="contact-btn">𝕏<span>ทัก DM ใน X</span></a>`);
-    }
-    if (s.contact_line_url) {
-      items.push(`<a href="${esc(safeUrl(s.contact_line_url))}" target="_blank" rel="noopener" class="contact-btn">💬<span>ทักแชท LINE OA</span></a>`);
-    }
-    const bar = $('#contact-bar');
-    bar.innerHTML = items.length
-      ? `<div class="max-w-md mx-auto grid gap-2 px-4 pt-3 pb-3" style="display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr))">${items.join('')}</div>`
-      : '';
-    bar.classList.toggle('hidden', !items.length);
+    const lu = document.querySelector('[data-loc-updated]');
+    if (lu) lu.textContent = locUpdatedText(state.shop);
   }
 
   // ---------------------------------------------------------------
-  function startLive() {
+  function startShopLive() {
     if (!state.channel) {
       state.channel = sb.channel('shop-live')
         .on('postgres_changes',
@@ -237,17 +212,19 @@
             const prev = state.shop && state.shop.current_location;
             const prevImg = state.shop && state.shop.location_image_url;
             state.shop = Object.assign({}, state.shop, p.new);
-            renderBanner();
-            renderContact();
+            renderShop();
             if (p.new.current_location !== prev || p.new.location_image_url !== prevImg) {
-              flash();
-              toast('📍 แอดมินย้ายจุดนัดรับแล้ว', 'success');
+              flashEl($('#loc-card'));
+              toast('📍 แอดมินย้ายจุดนัดแล้ว', 'success');
             }
           })
         .subscribe();
     }
+    if (!state.tick) state.tick = setInterval(renderTick, 30000);
+  }
+
+  function startPoll() {
     if (!state.poll) state.poll = setInterval(() => { if (document.visibilityState === 'visible') refresh(false); }, 60000);
-    if (!state.tick) state.tick = setInterval(renderLastChecked, 30000);
   }
 
   // ---------------------------------------------------------------
@@ -276,7 +253,8 @@
   });
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && state.x) refresh(false);
+    if (document.visibilityState !== 'visible') return;
+    if (state.x) refresh(false); else loadShopPublic();
   });
 
   boot();

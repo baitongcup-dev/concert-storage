@@ -4,7 +4,8 @@
 
   const {
     sb, esc, cleanX, baht, timeAgo, fmtTime, fmtDateTime, toast, copyText,
-    compressImage, uploadImage, ticketUrl, shareMessage, PRICES, SIZE_INFO,
+    compressImage, uploadImage, ticketUrl, shareMessage, SIZE_INFO,
+    uuid, spotUrl, sizeLabel, sizeShort, statusPill,
   } = window.App;
 
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -14,7 +15,8 @@
 
   const state = {
     started: false, wired: false, channel: null,
-    settings: null, bookings: [],
+    settings: null, bookings: [], options: [], formOptions: [],
+    optEdits: [], optDeleted: [], status: 'open',
     tab: 'active', search: '', allEvents: false,
     // form
     editing: null, size: null, payment: 'unpaid', slotMode: '',
@@ -104,8 +106,14 @@
   // Data
   // =============================================================
   async function refreshAll() {
-    await loadSettings();
+    await Promise.all([loadSettings(), loadOptions()]);
     await loadBookings();
+  }
+
+  async function loadOptions() {
+    const { data, error } = await sb.from('price_options').select('*').order('sort', { ascending: true });
+    if (error) { toast('โหลดประเภทของไม่สำเร็จ: ' + error.message, 'error'); return; }
+    state.options = data || [];
   }
 
   async function loadSettings() {
@@ -156,6 +164,7 @@
         renderLocation();
         if (p.new.event_name !== prevEvent) loadBookings();
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'price_options' }, () => loadOptions())
       .subscribe();
   }
 
@@ -168,6 +177,7 @@
     $('#event-name').textContent = s.event_name || '— ยังไม่ตั้งชื่ออีเวนต์ —';
     $('#location-text').textContent = s.current_location || 'ยังไม่ได้ตั้งจุดนัด';
     $('#location-updated').textContent = s.updated_at ? `อัปเดต ${fmtTime(s.updated_at)} · ${timeAgo(s.updated_at)}` : '';
+    $('#location-status').innerHTML = statusPill(s.shop_status);
     const img = $('#location-thumb');
     if (s.location_image_url) {
       if (img.getAttribute('src') !== s.location_image_url) img.src = s.location_image_url;
@@ -235,7 +245,7 @@
         <span class="tag-badge ${alert ? 'tag-badge-alert' : stored ? '' : 'tag-badge-muted'}">#${esc(b.tag_number)}</span>
         <span class="flex-1 min-w-0">
           <span class="block font-semibold truncate">${esc(b.customer_name)} <span class="font-normal text-zinc-400">@${esc(b.x_account)}</span></span>
-          <span class="block text-sm text-zinc-400 mt-0.5">ไซซ์ ${esc(b.bag_size)} · ${baht(b.price)}฿ · ${payPill(b)}</span>
+          <span class="block text-sm text-zinc-400 mt-0.5">${esc(sizeShort(b))} · ${baht(b.price)}฿ · ${payPill(b)}</span>
           ${b.pickup_time_slot ? `<span class="block text-xs text-zinc-500 mt-0.5">🕒 ${esc(b.pickup_time_slot)}</span>` : ''}
           ${!stored ? `<span class="block text-xs text-zinc-500 mt-0.5">${esc(statusText(b))}</span>` : ''}
           ${state.allEvents ? `<span class="block text-xs text-amber-300/80 mt-0.5">🎤 ${esc(b.event_name)}</span>` : ''}
@@ -318,7 +328,7 @@
     const stored = b.status === 'stored';
     const unpaid = b.payment_status === 'unpaid';
     const url = ticketUrl(b.id);
-    const size = SIZE_INFO[b.bag_size] ? `${b.bag_size} — ${SIZE_INFO[b.bag_size].desc}` : b.bag_size;
+    const size = sizeLabel(b);
 
     $('#detail-title').textContent = `แท็ก #${b.tag_number}`;
     $('#detail-body').innerHTML = `
@@ -360,7 +370,7 @@
           ${infoRow('บัญชี X', '@' + b.x_account)}
           ${b.phone ? infoRow('เบอร์โทร', `<a href="tel:${esc(b.phone.replace(/[^\d+]/g, ''))}">${esc(b.phone)}</a>`, true) : ''}
           ${infoRow('ติดต่ออื่น', b.other_contact)}
-          ${infoRow('ขนาด', size)}
+          ${infoRow('ประเภท', size)}
           ${infoRow('รายละเอียด', b.item_description)}
           ${infoRow('เวลารับคืน', b.pickup_time_slot)}
           ${infoRow('อีเวนต์', b.event_name)}
@@ -387,30 +397,41 @@
     return s.toUpperCase();
   }
 
-  function renderSizeButtons() {
-    $('#size-group').innerHTML = ['S', 'M', 'L'].map((k) => `
-      <button type="button" data-size="${k}" class="size-btn">
-        <span class="text-2xl font-extrabold">${k}</span>
-        <span class="text-[11px] text-zinc-400 leading-tight text-center">${esc(SIZE_INFO[k].desc)}</span>
-        <span class="font-semibold text-amber-300 mt-0.5">${baht(PRICES[k])}${k === 'L' ? '+' : ''}฿</span>
-      </button>`).join('');
+  // ปุ่มประเภทของในฟอร์ม: ดึงจาก price_options (เฉพาะที่เปิดใช้)
+  // extra = ประเภทของรายการที่กำลังแก้ ถ้าไม่มีในรายการปัจจุบัน (เช่น S/M/L แบบเก่า)
+  function renderOptionButtons(extra) {
+    const opts = state.options
+      .filter((o) => o.active)
+      .map((o) => ({ label: o.label, desc: o.description || '', price: Number(o.price) }));
+    if (extra && extra.label && !opts.some((o) => o.label === extra.label)) opts.push(extra);
+    state.formOptions = opts;
+    $('#size-group').innerHTML = opts.length
+      ? opts.map((o, i) => `
+      <button type="button" data-opt="${i}" class="size-btn">
+        <span class="text-base font-bold leading-tight text-center">${esc(o.label)}</span>
+        ${o.desc ? `<span class="text-[11px] text-zinc-400 leading-tight text-center">${esc(o.desc)}</span>` : ''}
+        <span class="font-semibold text-amber-300 mt-0.5">${baht(o.price)}฿</span>
+      </button>`).join('')
+      : '<p class="col-span-2 text-sm text-zinc-400">ยังไม่มีประเภทของ — เพิ่มได้ที่ ⚙️ ตั้งค่า</p>';
   }
 
-  function setSize(size, price) {
-    state.size = size;
-    $$('#size-group [data-size]').forEach((el) => el.classList.toggle('size-on', el.dataset.size === size));
+  function setSize(label, price) {
+    state.size = label;
+    $$('#size-group [data-opt]').forEach((el) => {
+      const o = state.formOptions[Number(el.dataset.opt)];
+      el.classList.toggle('size-on', !!o && o.label === label);
+    });
     const input = $('#f-price');
-    if (!size) {
+    if (!label) {
       input.value = '';
       input.disabled = true;
-      $('#price-hint').textContent = 'เลือกขนาดก่อน';
+      $('#price-hint').textContent = 'เลือกประเภทของก่อน';
       return;
     }
-    input.value = price !== undefined && price !== null ? price : PRICES[size];
-    input.disabled = size !== 'L';
-    $('#price-hint').textContent = size === 'L'
-      ? `เริ่มต้น ${PRICES.L} บาท — แก้ได้ตามขนาดจริง (เช่น 100, 150)`
-      : 'ราคาคงที่';
+    const opt = state.formOptions.find((o) => o.label === label);
+    input.value = price !== undefined && price !== null ? price : (opt ? opt.price : '');
+    input.disabled = false;
+    $('#price-hint').textContent = 'ราคาตั้งต้นตามประเภท แก้เฉพาะรายการนี้ได้';
   }
 
   function setPayment(p) {
@@ -469,6 +490,11 @@
     $('#f-desc').value = (b && b.item_description) || '';
     $('#photo-info').textContent = '';
     hide('#tag-warning');
+    renderOptionButtons(b ? {
+      label: b.bag_size,
+      desc: SIZE_INFO[b.bag_size] ? SIZE_INFO[b.bag_size].desc : '',
+      price: Number(b.price),
+    } : null);
     setSize(b ? b.bag_size : null, b ? b.price : undefined);
     setPayment(b ? b.payment_status : 'unpaid');
     const slot = (b && b.pickup_time_slot) || '';
@@ -536,7 +562,7 @@
     const fail = (msg, sel) => { toast(msg, 'error'); if (sel) $(sel).focus(); };
 
     if (!tag) return fail('กรุณากรอกเลขแท็ก', '#f-tag');
-    if (!state.size) return fail('กรุณาเลือกขนาดถุง');
+    if (!state.size) return fail('กรุณาเลือกประเภทของ');
     if ($('#f-price').value === '' || !Number.isFinite(price) || price < 0) return fail('ราคาไม่ถูกต้อง', '#f-price');
     if (!name) return fail('กรุณากรอกชื่อเล่นลูกค้า', '#f-name');
     if (!x) return fail('กรุณากรอกบัญชี X ของลูกค้า', '#f-x');
@@ -630,6 +656,78 @@
     store.set('recentLocations', list.slice(0, 6));
   }
 
+  function setStatus(st) {
+    state.status = ['open', 'break', 'closed'].includes(st) ? st : 'open';
+    $$('#status-group [data-status]').forEach((el) => {
+      ['open', 'break', 'closed'].forEach((k) => el.classList.toggle('on-' + k, el.dataset.status === state.status && k === state.status));
+    });
+  }
+
+  // ---------- ตัวแก้ไขประเภทของ & ราคา ----------
+  function renderOptEditor() {
+    const n = state.optEdits.length;
+    $('#opt-list').innerHTML = n ? state.optEdits.map((o, i) => `
+      <div class="opt-row" data-i="${i}">
+        <div class="flex items-center gap-2">
+          <input class="input !py-2 flex-1 font-semibold" data-f="label" value="${esc(o.label)}" placeholder="ชื่อประเภท เช่น ของมีค่าชิ้นเล็ก" aria-label="ชื่อประเภท">
+          <input class="input !py-2 !w-24 text-right font-bold" data-f="price" type="number" inputmode="numeric" min="0" step="1" value="${esc(o.price)}" aria-label="ราคา (บาท)">
+        </div>
+        <input class="input !py-2 text-sm" data-f="description" value="${esc(o.description || '')}" placeholder="คำอธิบาย เช่น กล้องดิจิทัล, iPad" aria-label="คำอธิบาย">
+        <div class="flex items-center gap-2">
+          <label class="flex items-center gap-2 text-sm text-zinc-300 flex-1"><input type="checkbox" data-f="active" class="w-5 h-5 accent-emerald-500" ${o.active ? 'checked' : ''}> แสดงให้ลูกค้า/ใช้ในฟอร์ม</label>
+          <button type="button" class="opt-mini" data-opt-act="up" aria-label="เลื่อนขึ้น" ${i === 0 ? 'disabled' : ''}>↑</button>
+          <button type="button" class="opt-mini" data-opt-act="down" aria-label="เลื่อนลง" ${i === n - 1 ? 'disabled' : ''}>↓</button>
+          <button type="button" class="opt-mini opt-del" data-opt-act="del">ลบ</button>
+        </div>
+      </div>`).join('')
+      : '<p class="text-sm text-zinc-500">ยังไม่มีประเภทของ — กด “＋ เพิ่มประเภทของ”</p>';
+  }
+
+  function onOptInput(e) {
+    const row = e.target.closest('[data-i]');
+    const f = e.target.dataset.f;
+    if (!row || !f) return;
+    const o = state.optEdits[Number(row.dataset.i)];
+    if (!o) return;
+    o[f] = f === 'active' ? e.target.checked : e.target.value;
+  }
+
+  function onOptClick(e) {
+    const btn = e.target.closest('[data-opt-act]');
+    if (!btn) return;
+    const i = Number(btn.closest('[data-i]').dataset.i);
+    const list = state.optEdits;
+    const act = btn.dataset.optAct;
+    if (act === 'up' && i > 0) [list[i - 1], list[i]] = [list[i], list[i - 1]];
+    if (act === 'down' && i < list.length - 1) [list[i + 1], list[i]] = [list[i], list[i + 1]];
+    if (act === 'del') {
+      const o = list[i];
+      if (!confirm(`ลบประเภท "${o.label || 'ไม่มีชื่อ'}"?\n(รายการฝากที่บันทึกไปแล้วไม่เปลี่ยน)`)) return;
+      if (!o._new) state.optDeleted.push(o.id);
+      list.splice(i, 1);
+    }
+    renderOptEditor();
+  }
+
+  function addOption() {
+    state.optEdits.push({ id: uuid(), _new: true, label: '', description: '', price: '', active: true });
+    renderOptEditor();
+    const inputs = $$('#opt-list [data-f="label"]');
+    if (inputs.length) inputs[inputs.length - 1].focus();
+  }
+
+  function spotMessage() {
+    const s = state.settings || {};
+    return [
+      `📍 รับฝากของ${s.event_name ? ' — ' + s.event_name : ''}`,
+      s.current_location ? `ตอนนี้อยู่: ${s.current_location}` : null,
+      s.announcement ? s.announcement : null,
+      '',
+      'ดูจุดล่าสุด ราคา และช่องทางติดต่อ:',
+      spotUrl(),
+    ].filter((v) => v !== null).join('\n');
+  }
+
   function openSettings(focusLocation) {
     const s = state.settings || {};
     $('#s-event').value = s.event_name || '';
@@ -637,6 +735,12 @@
     $('#s-phone').value = s.contact_phone || '';
     $('#s-x').value = s.contact_x_url || '';
     $('#s-line').value = s.contact_line_url || '';
+    $('#s-map').value = s.map_url || '';
+    $('#s-announce').value = s.announcement || '';
+    setStatus(s.shop_status);
+    state.optEdits = state.options.map((o) => Object.assign({}, o));
+    state.optDeleted = [];
+    renderOptEditor();
     state.locPhoto = undefined;
     setLocPreview(s.location_image_url || null);
     renderRecentLocations();
@@ -675,8 +779,27 @@
       contact_phone: $('#s-phone').value.trim(),
       contact_x_url: normUrl($('#s-x').value, 'x'),
       contact_line_url: normUrl($('#s-line').value, 'line'),
+      map_url: normUrl($('#s-map').value, 'map'),
+      announcement: $('#s-announce').value.trim(),
+      shop_status: state.status,
     };
     if (!patch.event_name) { toast('กรุณาใส่ชื่ออีเวนต์', 'error'); $('#s-event').focus(); return; }
+
+    const optRows = state.optEdits.map((o, i) => ({
+      id: o.id,
+      label: String(o.label || '').trim(),
+      description: String(o.description || '').trim(),
+      price: o.price === '' || o.price === null ? NaN : Number(o.price),
+      active: !!o.active,
+      sort: i,
+    }));
+    const badOpt = optRows.findIndex((o) => !o.label || !Number.isFinite(o.price) || o.price < 0);
+    if (badOpt >= 0) {
+      toast(`ประเภทของรายการที่ ${badOpt + 1}: ใส่ชื่อและราคาให้ครบ`, 'error');
+      const row = $(`#opt-list [data-i="${badOpt}"] [data-f="${optRows[badOpt].label ? 'price' : 'label'}"]`);
+      if (row) row.focus();
+      return;
+    }
     const eventChanged = patch.event_name !== s.event_name;
     if (eventChanged && s.event_name &&
         !confirm(`เปลี่ยนอีเวนต์เป็น "${patch.event_name}"?\n\nรายการฝากใหม่จะอยู่ในอีเวนต์นี้ ส่วนรายการของ "${s.event_name}" จะถูกซ่อนจากหน้าหลัก (ดูได้ด้วย "แสดงทุกอีเวนต์")`)) return;
@@ -691,6 +814,17 @@
       const { data, error } = await sb.from('shop_settings').update(patch).eq('id', 1).select().single();
       if (error) throw error;
       state.settings = data;
+
+      if (optRows.length) {
+        const r = await sb.from('price_options').upsert(optRows);
+        if (r.error) throw r.error;
+      }
+      if (state.optDeleted.length) {
+        const r = await sb.from('price_options').delete().in('id', state.optDeleted);
+        if (r.error) throw r.error;
+        state.optDeleted = [];
+      }
+      await loadOptions();
       pushRecentLocation(patch.current_location);
       renderLocation();
       closeSheet('#settings-sheet');
@@ -739,7 +873,6 @@
   // Wire up
   // =============================================================
   function bindUI() {
-    renderSizeButtons();
 
     $('#login-form').addEventListener('submit', onLogin);
     $('#btn-logout').addEventListener('click', logout);
@@ -787,8 +920,9 @@
     // form
     $('#booking-form').addEventListener('submit', onSubmit);
     $('#size-group').addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-size]');
-      if (btn) setSize(btn.dataset.size);
+      const btn = e.target.closest('[data-opt]');
+      const o = btn && state.formOptions[Number(btn.dataset.opt)];
+      if (o) setSize(o.label, o.price);
     });
     $$('[data-pay]').forEach((el) => el.addEventListener('click', () => setPayment(el.dataset.pay)));
     $('#slot-group').addEventListener('click', (e) => {
@@ -822,6 +956,20 @@
     $('#s-photo-camera').addEventListener('change', onLocPhotoPicked);
     $('#s-photo-lib').addEventListener('change', onLocPhotoPicked);
     $('#loc-remove').addEventListener('click', () => { state.locPhoto = null; setLocPreview(null); });
+    $('#status-group').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-status]');
+      if (btn) setStatus(btn.dataset.status);
+    });
+    $('#opt-list').addEventListener('input', onOptInput);
+    $('#opt-list').addEventListener('change', onOptInput);
+    $('#opt-list').addEventListener('click', onOptClick);
+    $('#btn-add-opt').addEventListener('click', addOption);
+    $('#btn-share-spot').addEventListener('click', () => {
+      copyText(spotMessage()).then((ok) => toast(
+        ok ? 'คัดลอกแล้ว — โพสต์ลง X / LINE ได้เลย' : 'คัดลอกไม่สำเร็จ',
+        ok ? 'success' : 'error'
+      ));
+    });
     $('#recent-locations').addEventListener('click', (e) => {
       const c = e.target.closest('[data-recent]');
       if (c) $('#s-location').value = c.dataset.recent;

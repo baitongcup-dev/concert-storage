@@ -24,9 +24,12 @@
     <p class="text-sm">กำลังโหลด…</p>
   </section>
 
+  <!-- ส่วนบน: ชื่องาน + จุดนัด (เห็นได้ทันที ไม่ต้องใส่บัญชี X) -->
+  <div id="loc-banner" class="hidden safe-top"></div>
+
   <!-- Error -->
-  <section id="view-error" class="hidden min-h-screen flex items-center justify-center p-6 pb-32">
-    <div class="max-w-sm text-center space-y-2">
+  <section id="view-error" class="hidden p-6 pb-36">
+    <div class="max-w-sm mx-auto text-center space-y-2 pt-10">
       <div class="text-5xl">😕</div>
       <h1 id="error-title" class="text-xl font-bold"></h1>
       <p id="error-msg" class="text-zinc-400"></p>
@@ -34,27 +37,29 @@
   </section>
 
   <!-- Gate -->
-  <section id="view-gate" class="hidden min-h-screen flex items-center p-6 pb-32">
-    <form id="gate-form" class="w-full max-w-sm mx-auto space-y-4" novalidate>
-      <div class="text-center">
-        <div class="text-5xl">🎫</div>
-        <h1 class="text-2xl font-bold mt-3">ตั๋วรับฝากของ</h1>
-        <p id="gate-event" class="text-zinc-400 mt-1"></p>
-      </div>
-      <p class="text-sm text-zinc-300 text-center">กรอกชื่อบัญชี X (Twitter) ที่ให้ไว้ตอนฝากของ<br>เพื่อเปิดดูตั๋วของคุณ</p>
-      <div class="relative">
-        <span class="absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500 text-lg">@</span>
-        <input id="gate-x" class="input !pl-9 text-lg" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="yourname">
-      </div>
-      <p id="gate-error" class="hidden text-red-400 text-sm text-center"></p>
-      <button id="gate-btn" class="btn btn-primary w-full text-lg">เปิดดูตั๋ว</button>
-    </form>
+  <section id="view-gate" class="hidden pb-36">
+    <div class="max-w-md mx-auto px-4 pt-4 space-y-4">
+      <form id="gate-form" class="panel space-y-3" novalidate>
+        <h2 class="font-bold text-lg">🔒 ดูสถานะของที่ฝาก</h2>
+        <p class="text-sm text-zinc-400 leading-relaxed">รูปถุง เลขแท็ก และสถานะการชำระเงิน จะแสดงหลังกรอกบัญชี X (Twitter) ที่ให้ไว้ตอนฝาก</p>
+        <label for="gate-x" class="label !mb-0">บัญชี X (Twitter)</label>
+        <div class="relative">
+          <span class="absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500 text-lg">@</span>
+          <input id="gate-x" class="input !pl-9 text-lg" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="yourname">
+        </div>
+        <p id="gate-error" class="hidden text-red-400 text-sm text-center"></p>
+        <button id="gate-btn" class="btn btn-primary w-full text-lg">เปิดดูตั๋ว</button>
+      </form>
+      <a href="spot.html" class="block rounded-2xl border border-dashed border-zinc-700 p-4 text-sm text-zinc-400">
+        <span class="block font-semibold text-zinc-200">ยังไม่ได้ฝากของ?</span>
+        ดูราคาและขั้นตอนที่ <span class="text-amber-300 underline">หน้าจุดรับฝาก</span>
+      </a>
+    </div>
   </section>
 
   <!-- Ticket -->
   <section id="view-ticket" class="hidden pb-36">
-    <div id="loc-banner" class="sticky top-0 z-20 bg-zinc-950/80 backdrop-blur safe-top pb-2"></div>
-    <main id="ticket-main" class="max-w-md mx-auto px-4 space-y-4 mt-2"></main>
+    <main id="ticket-main" class="max-w-md mx-auto px-4 space-y-4 mt-4"></main>
   </section>
 
   <nav id="contact-bar" class="contact-bar hidden" aria-label="ติดต่อร้าน"></nav>

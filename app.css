@@ -183,3 +183,26 @@ textarea.input { resize: vertical; min-height: 5rem; }
   animation: spin .8s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---------- v2: สถานะร้าน / ประกาศ / ประเภทของ ---------- */
+.status-pill { display: inline-flex; align-items: center; gap: .4rem; padding: .35rem .75rem; border-radius: 9999px; font-size: .8rem; font-weight: 700; white-space: nowrap; flex: none; }
+.status-dot { width: .5rem; height: .5rem; border-radius: 9999px; background: currentColor; }
+.status-open { background: rgb(16 185 129 / .16); color: #6ee7b7; }
+.status-break { background: rgb(245 158 11 / .18); color: #fcd34d; }
+.status-closed { background: #27272a; color: #d4d4d8; }
+.status-btn { min-height: 44px; border-radius: .75rem; background: #18181b; border: 2px solid #3f3f46; font-weight: 600; font-size: .9rem; color: #a1a1aa; }
+.status-btn.on-open { border-color: #10b981; background: rgb(16 185 129 / .15); color: #6ee7b7; }
+.status-btn.on-break { border-color: #f59e0b; background: rgb(245 158 11 / .15); color: #fcd34d; }
+.status-btn.on-closed { border-color: #71717a; background: #27272a; color: #fafafa; }
+.map-btn {
+  margin-top: .75rem; display: flex; align-items: center; justify-content: center; gap: .5rem; min-height: 44px;
+  border-radius: .75rem; background: rgb(0 0 0 / .3); color: #fff; font-weight: 600; font-size: .9rem;
+}
+.announce { border-radius: 1rem; padding: .75rem .9rem; background: #18181b; border: 1px solid rgb(251 191 36 / .35); }
+.opt-row { display: flex; flex-direction: column; gap: .5rem; padding: .75rem; border-radius: 1rem; background: #18181b; border: 1px solid #27272a; }
+.opt-row .input { background: #09090b; }
+.opt-mini { min-width: 2.75rem; height: 2.75rem; padding: 0 .6rem; border-radius: .6rem; background: #27272a; color: #e4e4e7; font-weight: 600; font-size: .85rem; }
+.opt-mini:disabled { opacity: .35; }
+.opt-del { color: #fca5a5; }
+.price-row { display: flex; align-items: center; gap: .75rem; padding: .8rem 1rem; }
+.price-row + .price-row { border-top: 1px solid #27272a; }
