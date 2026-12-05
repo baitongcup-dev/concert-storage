@@ -476,6 +476,7 @@
 
   function openForm(b = null) {
     state.editing = b;
+    state.draftId = b ? null : uuid();
     state.newPhoto = null;
     state.removePhoto = false;
     $('#booking-form').reset();
@@ -545,13 +546,30 @@
     state.saving = on;
     const btn = $('#form-submit');
     btn.disabled = on;
-    if (on) btn.textContent = label;
-    else btn.textContent = state.editing ? 'บันทึกการแก้ไข' : 'บันทึก & สร้างลิงก์ตั๋ว';
+    clearTimeout(state.slowTimer);
+    if (on) {
+      btn.textContent = label;
+      state.slowTimer = setTimeout(() => {
+        if (state.saving) btn.textContent = 'เน็ตช้า กำลังส่ง… อย่าปิดหน้านี้';
+      }, 8000);
+    } else {
+      btn.textContent = state.editing ? 'บันทึกการแก้ไข' : 'บันทึก & สร้างลิงก์ตั๋ว';
+    }
   }
 
   async function onSubmit(e) {
     e.preventDefault();
     if (state.saving) return;
+    // ล็อกปุ่มทันทีที่กด (ก่อนเช็กแท็กผ่านเน็ต) กันกดซ้ำแล้วได้ 2 รายการ
+    setSaving(true, 'กำลังตรวจสอบ…');
+    try {
+      await submitBooking();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function submitBooking() {
 
     const tag = normTag($('#f-tag').value);
     $('#f-tag').value = tag;
@@ -600,7 +618,10 @@
       const wasEditing = !!state.editing;
       const res = wasEditing
         ? await sb.from('bookings').update(row).eq('id', state.editing.id).select().single()
-        : await sb.from('bookings').insert(Object.assign({ event_name: state.settings.event_name }, row)).select().single();
+        // id ของฟอร์มนี้สร้างไว้ตั้งแต่เปิดฟอร์ม: ส่งซ้ำกี่ครั้งก็ได้รายการเดียว
+        : await sb.from('bookings')
+          .upsert(Object.assign({ id: state.draftId, event_name: state.settings.event_name }, row))
+          .select().single();
       if (res.error) throw res.error;
 
       upsertLocal(res.data);
@@ -907,14 +928,21 @@
       if (b) doAction(btn.dataset.act, b);
     });
 
+    const savingBlocksClose = (id) => {
+      if (id === 'form-sheet' && state.saving) { toast('กำลังบันทึก รอสักครู่…'); return true; }
+      return false;
+    };
     $$('[data-close]').forEach((btn) =>
-      btn.addEventListener('click', () => closeSheet('#' + btn.closest('.sheet').id)));
+      btn.addEventListener('click', () => {
+        const id = btn.closest('.sheet').id;
+        if (!savingBlocksClose(id)) closeSheet('#' + id);
+      }));
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
       const lb = document.querySelector('.lightbox');
       if (lb) { lb.remove(); return; }
       const open = $$('.sheet:not(.hidden)').pop();
-      if (open) closeSheet('#' + open.id);
+      if (open && !savingBlocksClose(open.id)) closeSheet('#' + open.id);
     });
 
     // form
