@@ -135,6 +135,11 @@
     if (state.detailId) renderDetail();
   }
 
+  // ฐานข้อมูลห้ามแท็กซ้ำที่ยังฝากอยู่ในงานเดียวกัน (unique index)
+  function isDupTagError(err) {
+    return !!err && (err.code === '23505' || /bookings_one_active_tag/.test(err.message || ''));
+  }
+
   function upsertLocal(row) {
     const i = state.bookings.findIndex((b) => b.id === row.id);
     if (i >= 0) state.bookings[i] = row; else state.bookings.unshift(row);
@@ -142,7 +147,12 @@
 
   async function updateBooking(id, patch, okMsg) {
     const { data, error } = await sb.from('bookings').update(patch).eq('id', id).select().single();
-    if (error) { toast('บันทึกไม่สำเร็จ: ' + error.message, 'error'); return null; }
+    if (error) {
+      toast(isDupTagError(error)
+        ? 'ทำไม่ได้: แท็กนี้มีรายการอื่นที่กำลังฝากอยู่ในงานนี้'
+        : 'บันทึกไม่สำเร็จ: ' + error.message, 'error');
+      return null;
+    }
     upsertLocal(data);
     renderList();
     if (state.detailId) renderDetail();
@@ -537,7 +547,11 @@
     const { data, error } = await q;
     if (seq !== dupSeq) return null;
     if (error || !data || !data.length) { warn.classList.add('hidden'); return null; }
-    warn.innerHTML = `⚠️ แท็ก <b>#${esc(tag)}</b> กำลังถูกใช้อยู่ในอีเวนต์นี้ (${esc(data[0].customer_name)} @${esc(data[0].x_account)}) — ตรวจเลขแท็กอีกครั้ง`;
+    const html = `⛔ แท็ก <b>#${esc(tag)}</b> มีรายการที่กำลังฝากอยู่แล้วในงานนี้ (${esc(data[0].customer_name)} @${esc(data[0].x_account)})<br>` +
+      `บันทึกซ้ำไม่ได้ — ถ้าจะเปลี่ยนข้อมูล ให้แก้ที่รายการเดิม ` +
+      `<button type="button" data-open-dup="${esc(data[0].id)}" class="underline font-semibold text-red-200">เปิดรายการเดิม ›</button>`;
+    // วาดใหม่เฉพาะเมื่อข้อความเปลี่ยน ไม่ให้ปุ่มหายระหว่างกด
+    if (warn.dataset.html !== html) { warn.innerHTML = html; warn.dataset.html = html; }
     warn.classList.remove('hidden');
     return data[0];
   }
@@ -589,7 +603,7 @@
         !confirm(`บัญชี X "@${x}" ดูไม่เหมือนชื่อบัญชีปกติ (a-z, 0-9, _ ไม่เกิน 15 ตัว)\n\nบันทึกต่อหรือไม่?`)) return;
 
     const dup = await checkDuplicate();
-    if (dup && !confirm(`⚠️ แท็ก #${tag} กำลังถูกใช้อยู่กับ ${dup.customer_name} (@${dup.x_account})\n\nยืนยันจะบันทึกเลขแท็กซ้ำหรือไม่?`)) return;
+    if (dup) return fail(`แท็ก #${tag} มีรายการอยู่แล้ว — แก้ที่รายการเดิมแทน`, '#f-tag');
 
     const hasPhoto = !!state.newPhoto || (state.editing && state.editing.image_url && !state.removePhoto);
     if (!hasPhoto && !confirm('ยังไม่มีรูปถุงที่ซีลแล้ว — บันทึกโดยไม่มีรูป?')) return;
@@ -639,7 +653,12 @@
         openDetail(res.data.id, true);
       }
     } catch (err) {
-      toast('บันทึกไม่สำเร็จ: ' + (err.message || err), 'error');
+      if (isDupTagError(err)) {
+        await checkDuplicate();
+        toast('แท็กนี้มีรายการที่กำลังฝากอยู่แล้ว — แก้ที่รายการเดิมแทน', 'error');
+      } else {
+        toast('บันทึกไม่สำเร็จ: ' + (err.message || err), 'error');
+      }
     } finally {
       setSaving(false);
     }
@@ -963,6 +982,15 @@
     $('#f-tag').addEventListener('input', () => {
       clearTimeout(tagTimer);
       tagTimer = setTimeout(checkDuplicate, 450);
+    });
+    $('#tag-warning').addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-open-dup]');
+      if (!btn || state.saving) return;
+      const id = btn.dataset.openDup;
+      if (!findB(id)) await loadBookings();
+      if (!findB(id)) { toast('ไม่พบรายการเดิม ลองรีเฟรช', 'error'); return; }
+      closeSheet('#form-sheet');
+      openDetail(id);
     });
     $('#f-tag').addEventListener('blur', () => {
       $('#f-tag').value = normTag($('#f-tag').value);
